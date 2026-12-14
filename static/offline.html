@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fichada Offline - UR5</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0e1117; color: #f0f2f6; margin: 0; padding: 20px; }
+    .card { max-width: 440px; margin: auto; background: #1a1f2c; padding: 20px; border-radius: 12px; border: 1px solid #2d3748; }
+    h2 { margin-top: 0; color: #63b3ed; font-size: 1.3rem; }
+    .badge { background: #744210; color: #fefcbf; padding: 8px 12px; border-radius: 8px; font-size: 0.85rem; margin-bottom: 16px; display: block; }
+    label { display: block; margin-top: 12px; font-size: 0.9rem; color: #cbd5e0; }
+    input, select, button { width: 100%; padding: 12px; margin-top: 6px; border-radius: 8px; border: 1px solid #4a5568; background: #2d3748; color: white; font-size: 1rem; box-sizing: border-box; }
+    button { background: #3182ce; border: none; font-weight: bold; margin-top: 18px; cursor: pointer; }
+    button:active { background: #2b6cb0; }
+    .pendientes { margin-top: 20px; font-size: 0.85rem; color: #a0aec0; border-top: 1px solid #2d3748; padding-top: 12px; }
+    .ok { background: #22543d; color: #c6f6d5; padding: 10px; border-radius: 8px; margin-top: 12px; display: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>🛡️ Fichada Sin Conexión (UR5)</h2>
+    <span class="badge" id="estadoRed">⚠️ Sin señal de internet. El registro se guardará en tu teléfono y se enviará solo al recuperar señal.</span>
+
+    <label>Repartición / Objetivo:</label>
+    <input type="text" id="rep" placeholder="Ej: PANELES SOLARES" required>
+
+    <label>Tipo de Movimiento:</label>
+    <select id="accion">
+      <option value="INGRESO">🟢 INGRESO (Entrada al turno)</option>
+      <option value="EGRESO">🔴 EGRESO (Salida del turno)</option>
+    </select>
+
+    <label>DNI (sin puntos):</label>
+    <input type="tel" id="dni" placeholder="Ej: 30588807" required>
+
+    <label>Fecha del turno:</label>
+    <input type="date" id="fecha" required>
+
+    <label>Horario declarado:</label>
+    <input type="time" id="hora" required>
+
+    <button onclick="guardarOffline()">Guardar Fichada en Teléfono</button>
+    <div class="ok" id="msgOk"></div>
+
+    <div class="pendientes" id="listaPendientes"></div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('rep')) document.getElementById('rep').value = params.get('rep').replace(/_/g, ' ').toUpperCase();
+    if (params.get('accion')) document.getElementById('accion').value = params.get('accion').toUpperCase();
+
+    const ahora = new Date();
+    document.getElementById('fecha').value = ahora.toISOString().split('T')[0];
+    document.getElementById('hora').value = ahora.toTimeString().slice(0, 5);
+
+    function actualizarVista() {
+      const cola = JSON.parse(localStorage.getItem('ur5_cola_offline') || '[]');
+      const div = document.getElementById('listaPendientes');
+      div.innerHTML = cola.length > 0
+        ? `⏳ <b>${cola.length} fichada(s) pendiente(s)</b> de envío automático cuando vuelva internet.`
+        : '✅ No hay fichadas pendientes en el teléfono.';
+    }
+
+    function guardarOffline() {
+      const rep = document.getElementById('rep').value.trim().toUpperCase();
+      const accion = document.getElementById('accion').value;
+      const dni = document.getElementById('dni').value.replace(/\D/g, '');
+      const fechaRaw = document.getElementById('fecha').value;
+      const hora = document.getElementById('hora').value;
+
+      if (!rep || !dni || !fechaRaw || !hora) {
+        alert('Completá todos los campos.');
+        return;
+      }
+
+      const [y, m, d] = fechaRaw.split('-');
+      const fechaFmt = `${d}/${m}/${y}`;
+
+      const registro = {
+        reparticion: rep,
+        accion: accion,
+        dni: dni,
+        fecha_declarada: fechaFmt,
+        hora_declarada: hora,
+        timestamp_dispositivo: new Date().toLocaleString('es-AR')
+      };
+
+      const cola = JSON.parse(localStorage.getItem('ur5_cola_offline') || '[]');
+      cola.push(registro);
+      localStorage.setItem('ur5_cola_offline', JSON.stringify(cola));
+
+      const msg = document.getElementById('msgOk');
+      msg.style.display = 'block';
+      msg.innerText = `✅ Guardado localmente (${accion} - ${hora} hs). Se sincronizará apenas tengas señal.`;
+      actualizarVista();
+      intentarSincronizar();
+    }
+
+    async function intentarSincronizar() {
+      if (!navigator.onLine) return;
+      const endpoint = localStorage.getItem('ur5_sync_url');
+      let cola = JSON.parse(localStorage.getItem('ur5_cola_offline') || '[]');
+      if (!endpoint || cola.length === 0) return;
+
+      const restantes = [];
+      for (const item of cola) {
+        try {
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            body: JSON.stringify({ tipo: 'FICHADA_OFFLINE', registro: item })
+          });
+          if (!res.ok) restantes.push(item);
+        } catch (e) {
+          restantes.push(item);
+        }
+      }
+      localStorage.setItem('ur5_cola_offline', JSON.stringify(restantes));
+      actualizarVista();
+      if (restantes.length === 0) {
+        window.location.href = '/';
+      }
+    }
+
+    window.addEventListener('online', intentarSincronizar);
+    actualizarVista();
+  </script>
+</body>
+</html>
