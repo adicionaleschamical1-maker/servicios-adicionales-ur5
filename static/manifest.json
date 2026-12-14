@@ -1,0 +1,15 @@
+{
+  "name": "Servicios Adicionales UR5",
+  "short_name": "Adicionales UR5",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0e1117",
+  "theme_color": "#16324f",
+  "icons": [
+    {
+      "src": "/app/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
